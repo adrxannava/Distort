@@ -7,9 +7,22 @@ interface Loaded {
   output: ImageData
 }
 
+// Por encima de esto, algunos navegadores móviles no pueden con el canvas.
+const MAX_PIXELS = 16_000_000
+
+class TooLargeError extends Error {}
+
 async function loadImage(file: File): Promise<Loaded> {
   const bitmap = await createImageBitmap(file)
   try {
+    if (bitmap.width * bitmap.height > MAX_PIXELS) {
+      // Redondeo hacia arriba: nunca mostrar "16.0 MP" en una foto rechazada.
+      const mp = Math.ceil((bitmap.width * bitmap.height) / 100_000) / 10
+      throw new TooLargeError(
+        `Aviso: la foto tiene ${mp.toFixed(1)} MP (${bitmap.width}×${bitmap.height}) y el máximo es 16 MP. Redúcela e inténtalo de nuevo.`,
+      )
+    }
+
     const canvas = document.createElement('canvas')
     canvas.width = bitmap.width
     canvas.height = bitmap.height
@@ -62,9 +75,13 @@ export default function App() {
     try {
       const loaded = await loadImage(file)
       if (id === latestLoad.current) setImage(loaded)
-    } catch {
+    } catch (cause) {
       if (id === latestLoad.current) {
-        setError('No se pudo abrir: formato no válido o imagen demasiado grande.')
+        setError(
+          cause instanceof TooLargeError
+            ? cause.message
+            : 'No se pudo abrir: formato no válido o falta de memoria.',
+        )
       }
     }
   }
